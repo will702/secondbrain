@@ -251,9 +251,60 @@ def test_pending_suggestions_are_not_piled_up_even_with_different_ideas(db, user
 
 def test_approving_goal_tolerates_existing_duplicates(db, user):
     title = "Finish my priority tasks this week"
-    make_goal(db, user, title=title)
-    make_goal(db, user, title=title)  # e.g. created by hand twice
     p = goals.propose_targets(db, user, router=offline_router())[0]
     assert p.payload["title"] == title
+    # ...then the same goal gets created by hand twice before the suggestion is approved.
+    make_goal(db, user, title=title)
+    make_goal(db, user, title=title)
     decide(db, user, p, "approve")
     assert p.status == ProposalStatus.executed, "must not crash on MultipleResultsFound"
+
+
+# ---------------------------------------------------------------- weekly job
+
+
+def test_weekly_job_is_scheduled_once_for_next_monday(db, user):
+    from app.models import Job
+
+    a = goals.schedule_weekly_suggestion(db, user)
+    b = goals.schedule_weekly_suggestion(db, user)
+    assert a.id == b.id, "scheduling twice in a week must not queue two jobs"
+    assert a.type == goals.WEEKLY_JOB and a.user_id == user.id
+    assert a.run_at > datetime.now(UTC)
+    assert a.run_at.astimezone(goals._tz(user)).weekday() == 0  # Monday
+    assert db.query(Job).filter(Job.type == goals.WEEKLY_JOB).count() == 1
+
+
+def test_weekly_handler_proposes_and_chains_next_week(db, user, monkeypatch):
+    from app.models import Job
+    from app.workers.handlers import HANDLERS
+
+    monkeypatch.setattr(goals, "get_router", offline_router)
+    job = goals.schedule_weekly_suggestion(db, user)
+    HANDLERS[goals.WEEKLY_JOB](db, job)
+
+    pending = db.query(ActionProposal).filter(
+        ActionProposal.user_id == user.id, ActionProposal.action_type == "create_goal"
+    ).all()
+    assert pending and all(p.status == ProposalStatus.pending for p in pending)
+    assert db.query(Goal).filter(Goal.user_id == user.id).count() == 0, "suggestions never set goals"
+    later = db.query(Job).filter(Job.type == goals.WEEKLY_JOB, Job.id != job.id).all()
+    assert len(later) == 1, "the handler must queue exactly one follow-up"
+    assert later[0].run_at - job.run_at == timedelta(days=7) or later[0].run_at > job.run_at
+
+
+def test_weekly_handler_ignores_deleted_user(db, user):
+    import uuid
+
+    from app.models import Job
+    from app.workers.handlers import HANDLERS
+
+    ghost = Job(type=goals.WEEKLY_JOB, payload={}, user_id=uuid.uuid4())
+    HANDLERS[goals.WEEKLY_JOB](db, ghost)  # must not raise
+
+
+def test_briefing_ensures_the_weekly_job(client, db, user):
+    from app.models import Job
+
+    assert client.get("/briefing").status_code == 200
+    assert db.query(Job).filter(Job.type == goals.WEEKLY_JOB, Job.user_id == user.id).count() == 1

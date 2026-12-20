@@ -28,9 +28,9 @@ function isPortOpen(port, host = "127.0.0.1", timeoutMs = 1500) {
   });
 }
 
-async function isApiHealthy() {
+async function isApiHealthy(port = 8000) {
   try {
-    const res = await fetch("http://127.0.0.1:8000/healthz", {
+    const res = await fetch(`http://127.0.0.1:${port}/healthz`, {
       signal: AbortSignal.timeout(2000),
     });
     if (!res.ok) return false;
@@ -126,11 +126,13 @@ async function main() {
   });
   console.log("\x1b[32m%s\x1b[0m", "✓ Up to date");
 
-  // 3. API Server Check & Start
-  const apiHealthy = await isApiHealthy();
-  if (!apiHealthy) {
-    process.stdout.write("  ⏳ Starting FastAPI server on port 8000… ");
-    const apiProc = spawn("uv", ["run", "uvicorn", "app.main:app", "--reload", "--port", "8000"], {
+  // 3. Python Upstream API (:8001) + Go High-Performance Gateway (:8000)
+  const gatewayDir = path.join(REPO_ROOT, "apps/gateway");
+  const gatewayBin = path.join(REPO_ROOT, "build/secondbrain-gateway");
+  const upstreamHealthy = await isApiHealthy(8001);
+  if (!upstreamHealthy) {
+    process.stdout.write("  ⏳ Starting FastAPI intelligence worker-API on port 8001… ");
+    const apiProc = spawn("uv", ["run", "uvicorn", "app.main:app", "--reload", "--port", "8001"], {
       cwd: apiDir,
       detached: true,
       stdio: "ignore",
@@ -140,19 +142,57 @@ async function main() {
 
     let apiReady = false;
     for (let i = 0; i < 25; i++) {
-      if (await isApiHealthy()) {
+      if (await isApiHealthy(8001)) {
         apiReady = true;
         break;
       }
       await new Promise((r) => setTimeout(r, 500));
     }
     if (apiReady) {
-      console.log("\x1b[32m%s\x1b[0m", "✓ Online (http://127.0.0.1:8000)");
+      console.log("\x1b[32m%s\x1b[0m", "✓ Online (http://127.0.0.1:8001)");
     } else {
-      throw new Error("Timed out waiting for the API on port 8000");
+      throw new Error("Timed out waiting for the FastAPI upstream on port 8001");
     }
   } else {
-    console.log("  \x1b[32m✓\x1b[0m FastAPI server online (http://127.0.0.1:8000)");
+    console.log("  \x1b[32m✓\x1b[0m FastAPI upstream online (http://127.0.0.1:8001)");
+  }
+
+  const gwHealthy = await isApiHealthy(8000);
+  if (!gwHealthy) {
+    process.stdout.write("  ⏳ Building & starting Go Gateway on port 8000… ");
+    await new Promise((resolve, reject) => {
+      exec(`mkdir -p "${path.join(REPO_ROOT, "build")}" && go build -o "${gatewayBin}" ./cmd/secondbrain-gateway`, {
+        cwd: gatewayDir,
+        env: { ...process.env, PATH: ENV_PATH },
+      }, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+
+    const gwProc = spawn(gatewayBin, ["--port", "8000", "--upstream", "http://127.0.0.1:8001"], {
+      cwd: REPO_ROOT,
+      detached: true,
+      stdio: "ignore",
+      env: { ...process.env, PATH: ENV_PATH },
+    });
+    gwProc.unref();
+
+    let gwReady = false;
+    for (let i = 0; i < 20; i++) {
+      if (await isApiHealthy(8000)) {
+        gwReady = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (gwReady) {
+      console.log("\x1b[32m%s\x1b[0m", "✓ Online (http://127.0.0.1:8000 · Go Gateway)");
+    } else {
+      throw new Error("Timed out waiting for Go Gateway on port 8000");
+    }
+  } else {
+    console.log("  \x1b[32m✓\x1b[0m Go Gateway online (http://127.0.0.1:8000)");
   }
 
   // 4. Background Workers Check & Start

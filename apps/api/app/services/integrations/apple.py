@@ -8,6 +8,7 @@ Safety rules:
 - Off unless APPLE_ENABLED=true; macOS asks for Automation permission on first use.
 """
 
+import html
 import subprocess
 import sys
 from datetime import datetime
@@ -87,6 +88,71 @@ on run argv
 end run
 """
 
+NOTE_SCRIPT = """
+on run argv
+  set theName to item 1 of argv
+  set theBody to item 2 of argv
+  set folderName to item 3 of argv
+  tell application "Notes"
+    set theFolder to first folder whose name is folderName
+    set n to make new note at theFolder with properties {name:theName, body:theBody}
+    return id of n
+  end tell
+end run
+"""
+
+# Reads return records separated by ASCII 30 and fields by ASCII 31, so titles that
+# contain tabs, newlines or quotes can never be mistaken for structure.
+LIST_REMINDERS_SCRIPT = """
+on run argv
+  set listName to item 1 of argv
+  set maxN to (item 2 of argv) as integer
+  set us to ASCII character 31
+  set rsep to ASCII character 30
+  set out to ""
+  set n to 0
+  tell application "Reminders"
+    set theList to first list whose name is listName
+    repeat with r in (reminders of theList whose completed is false)
+      set n to n + 1
+      if n > maxN then exit repeat
+      set d to ""
+      try
+        set d to (due date of r) as \u00abclass isot\u00bb as string
+      end try
+      set out to out & (id of r) & us & (name of r) & us & d & rsep
+    end repeat
+  end tell
+  return out
+end run
+"""
+
+LIST_EVENTS_SCRIPT = (
+    """
+on run argv
+  set calName to item 1 of argv
+  set s to my mkdate(item 2 of argv, item 3 of argv, item 4 of argv, item 5 of argv, item 6 of argv)
+  set e to my mkdate(item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv)
+  set maxN to (item 12 of argv) as integer
+  set us to ASCII character 31
+  set rsep to ASCII character 30
+  set out to ""
+  set n to 0
+  tell application "Calendar"
+    set theCal to first calendar whose name is calName
+    repeat with ev in (events of theCal whose start date is greater than or equal to s and start date is less than or equal to e)
+      set n to n + 1
+      if n > maxN then exit repeat
+      set out to out & (uid of ev) & us & (summary of ev) & us & ((start date of ev) as \u00abclass isot\u00bb as string) & us & ((end date of ev) as \u00abclass isot\u00bb as string) & rsep
+    end repeat
+  end tell
+  return out
+end run
+"""
+    + _MKDATE
+)
+MAX_READ = 200  # hard cap on rows returned by any read
+
 
 def _require_enabled() -> None:
     if sys.platform != "darwin":
@@ -151,3 +217,59 @@ def run_shortcut(name: str) -> dict:
     if name not in available:
         raise AppleUnavailable(f"no Shortcut named {name!r}")
     return {"output": _run(["shortcuts", "run", name])[:500]}
+
+
+def create_note(*, title: str, body: str = "", folder: str = "Notes") -> dict:
+    """Notes bodies are HTML: escape everything, then turn newlines into <br>."""
+    _require_enabled()
+    page = "<div><h1>{}</h1></div><div>{}</div>".format(
+        html.escape(title), html.escape(body).replace("\n", "<br>")
+    )
+    return {"note_id": _osascript(NOTE_SCRIPT, [title, page, folder])}
+
+
+def _local_iso(raw: str) -> str | None:
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw).astimezone().isoformat()  # naive == Mac local time
+    except ValueError:
+        return None
+
+
+def _rows(out: str, width: int) -> list[list[str]]:
+    rows = []
+    for rec in out.split("\x1e"):
+        if not rec.strip("\x1f \n"):
+            continue
+        fields = rec.split("\x1f")
+        if len(fields) < 2:  # an id with nothing else is not a usable row
+            continue
+        fields += [""] * (width - len(fields))  # _run() strips trailing separators
+        rows.append(fields[:width])
+    return rows
+
+
+def list_reminders(*, list_name: str = "Reminders", limit: int = 50) -> list[dict]:
+    """Open (not completed) reminders. Read-only."""
+    _require_enabled()
+    limit = max(1, min(limit, MAX_READ))
+    out = _osascript(LIST_REMINDERS_SCRIPT, [list_name, str(limit)])
+    return [
+        {"id": r[0], "title": r[1], "due_at": _local_iso(r[2])} for r in _rows(out, 3)
+    ]
+
+
+def list_events(
+    *, start: datetime, end: datetime, calendar: str | None = None, limit: int = 100
+) -> list[dict]:
+    """Events starting inside [start, end]. Read-only."""
+    _require_enabled()
+    calendar = calendar or get_settings().apple_calendar_name
+    limit = max(1, min(limit, MAX_READ))
+    args = [calendar, *_date_parts(start), *_date_parts(end), str(limit)]
+    out = _osascript(LIST_EVENTS_SCRIPT, args)
+    return [
+        {"uid": r[0], "title": r[1], "starts_at": _local_iso(r[2]), "ends_at": _local_iso(r[3])}
+        for r in _rows(out, 4)
+    ]

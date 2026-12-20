@@ -33,6 +33,7 @@ LEVEL_CAPABILITIES = {
         "event.write_hard",
         "email.draft",
         "shortcut.run",
+        "app_cli.run",
     },
     4: {  # Autonomous: same as 3 + no per-action confirmation for non-danger actions
         "task.create",
@@ -43,6 +44,7 @@ LEVEL_CAPABILITIES = {
         "event.write_hard",
         "email.draft",
         "shortcut.run",
+        "app_cli.run",
     },
 }
 

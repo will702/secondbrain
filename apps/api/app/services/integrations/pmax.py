@@ -29,7 +29,14 @@ class PmaxRejected(Exception):
 
 def pmax_bin() -> str | None:
     configured = getattr(get_settings(), "pmax_bin", None)
-    for cand in (configured, shutil.which("pmax"), str(Path.home() / ".local/bin/pmax")):
+    # pmax-go first: `pmax` may be the Rust port, which lacks status/pending/approve-one.
+    for cand in (
+        configured,
+        shutil.which("pmax-go"),
+        str(Path.home() / ".local/bin/pmax-go"),
+        shutil.which("pmax"),
+        str(Path.home() / ".local/bin/pmax"),
+    ):
         if cand and Path(cand).is_file():
             return cand
     return None

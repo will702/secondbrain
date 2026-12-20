@@ -14,7 +14,7 @@ from app.core.db import get_db
 from app.models import ActionProposal, AgentRun, AuditLog, Integration, Job, User
 from app.models.enums import ProposalStatus
 from app.services import ai_stack, system_status
-from app.services.integrations import pmax
+from app.services.integrations import appcli, pmax
 
 router = APIRouter(tags=["system"])
 
@@ -61,6 +61,7 @@ def system_overview(user: User = Depends(get_current_user), db: OrmSession = Dep
     if owner:
         pmax.write_load_snapshot(load)
     return {
+        "engine": "python-api",
         "jobs": {str(k.value if hasattr(k, "value") else k): v for k, v in jobs.items()},
         "recent_runs": [
             {
@@ -80,6 +81,8 @@ def system_overview(user: User = Depends(get_current_user), db: OrmSession = Dep
             for i in integrations
         ],
         "pmax": pmax.status() if owner else {"available": False, "error": "owner only"},
+        "app_clis": appcli.status() if owner else {"enabled": False, "apps": []},
+        "apple_enabled": bool(get_settings().apple_enabled),
         "pending_proposals": pending,
         "load": load,
     }

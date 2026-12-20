@@ -316,7 +316,7 @@ def test_gmail_scope_is_opt_in(monkeypatch):
 
 
 def test_outward_actions_excluded_from_batch_approve(client, db, user, google_calls):
-    assert INDIVIDUAL_ONLY == {"create_meeting", "create_email_draft", "run_shortcut"}
+    assert INDIVIDUAL_ONLY == {"create_meeting", "create_email_draft", "run_shortcut", "run_app_cli"}
     user.autonomy_level = 3
     db.commit()
     p = propose(db, user, "create_meeting", meeting_payload(), "r", "t")

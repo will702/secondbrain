@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import (
     ai,
+    apple,
     ask,
     auth,
     briefing,
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(system.router)
     app.include_router(productivity.router)
     app.include_router(goals.router)
+    app.include_router(apple.router)
 
     # Packaged app: serve the static web export at "/" (registered last, so
     # API routes win; every page has its own HTML file in the export).

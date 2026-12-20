@@ -92,6 +92,9 @@ class Settings(BaseSettings):
     # --- Apple apps via osascript (Reminders/Calendar/Mail/Shortcuts); macOS only ---
     apple_enabled: bool = False
     apple_calendar_name: str = "Calendar"
+
+    # --- CLI-Anything app CLIs (comma-separated app names, e.g. "obsidian,joplin"); off when empty ---
+    app_cli_allowed: str = ""
     # Exposed on CORS for the web app.
     frontend_origins: list[str] = ["http://localhost:3000"]
 

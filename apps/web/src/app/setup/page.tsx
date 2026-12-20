@@ -136,7 +136,7 @@ export default function SetupPage() {
               <button
                 onClick={beginInstall}
                 disabled={starting || (status.free_gb != null && status.free_gb < 15)}
-                className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white shadow-2xs transition-all hover:bg-stone-800 active:scale-[0.99] disabled:opacity-50 motion-reduce:transition-none"
+                className="pressable w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-stone-800 disabled:opacity-50"
               >
                 {starting ? "Starting…" : "Download & enable AI"}
               </button>
@@ -180,7 +180,7 @@ export default function SetupPage() {
               </p>
               <button
                 onClick={beginInstall}
-                className="w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white shadow-2xs transition-all hover:bg-stone-800 active:scale-[0.99] motion-reduce:transition-none"
+                className="pressable w-full rounded-xl bg-stone-900 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-stone-800"
               >
                 Try again
               </button>
@@ -196,7 +196,7 @@ export default function SetupPage() {
               </p>
               <button
                 onClick={() => router.push("/")}
-                className="rounded-xl bg-stone-900 px-6 py-2.5 text-xs font-semibold text-white shadow-2xs transition-all hover:bg-stone-800 active:scale-[0.99] motion-reduce:transition-none"
+                className="pressable rounded-xl bg-stone-900 px-6 py-2.5 text-xs font-semibold text-white shadow-2xs hover:bg-stone-800"
               >
                 Back to Home
               </button>

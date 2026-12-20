@@ -151,3 +151,128 @@ export interface AskAnswer {
   citations: { title?: string | null; page?: number | null; quote: string; document_id?: string | null }[];
   facts: Record<string, unknown>;
 }
+
+export interface LoadWindowOut {
+  booked_pct: number;
+  booked_minutes: number;
+  free_minutes: number;
+  level: "light" | "normal" | "heavy";
+}
+
+export interface SystemLoadOut {
+  today: LoadWindowOut;
+  week: LoadWindowOut;
+}
+
+export interface RecentRunOut {
+  agent: string;
+  purpose: string;
+  model: string;
+  status: string;
+  latency_ms: number | null;
+  error: string | null;
+  at: string;
+}
+
+export interface SystemStatusOut {
+  engine?: string;
+  jobs: Record<string, number>;
+  recent_runs: RecentRunOut[];
+  ai: {
+    available: boolean;
+    phase: string;
+    detail?: string | null;
+    server_online: boolean;
+    free_gb?: number | null;
+  };
+  integrations: {
+    provider: string;
+    status: string;
+    last_synced_at: string | null;
+  }[];
+  pmax: {
+    available: boolean;
+    error?: string;
+    [key: string]: unknown;
+  };
+  app_clis: {
+    enabled: boolean;
+    apps: { name: string; installed: boolean }[];
+  };
+  apple_enabled?: boolean;
+  pending_proposals: number;
+  load: SystemLoadOut;
+}
+
+export interface ActivityItemOut {
+  kind: "audit" | "execution";
+  at: string;
+  actor: string;
+  action: string;
+  object: { type: string | null; id: string | null };
+  detail: Record<string, unknown> | null;
+}
+
+export interface GoalOut {
+  id: string;
+  title: string;
+  why: string | null;
+  horizon: "week" | "month" | "quarter";
+  metric: string;
+  unit: string;
+  target: number;
+  current: number;
+  pct: number;
+  starts_on: string;
+  due_on: string;
+  days_left: number;
+  pace: "done" | "ahead" | "on_track" | "behind";
+  status: "active" | "completed" | "dropped";
+  source: string;
+}
+
+export interface GoalReviewOut {
+  week: { start: string; end: string };
+  goals: GoalOut[];
+  planned: number;
+  done: number;
+  completion: number | null;
+  streak: number;
+  next_week: {
+    baseline_per_week: number;
+    free_fraction: number;
+    load: string;
+    suggested_total_target: number;
+  };
+}
+
+export interface QuickCommandOut {
+  proposal_id: string;
+  action_type: string;
+  payload: Record<string, unknown>;
+  risk_level: string;
+  status: string;
+}
+
+export interface AppleReminderOut {
+  id: string;
+  title: string;
+  due_at: string | null;
+}
+
+export interface AppleEventOut {
+  uid: string;
+  title: string;
+  starts_at: string | null;
+  ends_at: string | null;
+}
+
+export interface PmaxRowOut {
+  id: string;
+  plan?: string;
+  action?: string;
+  source?: string;
+  target?: string;
+  reason?: string;
+  [key: string]: unknown;
+}
