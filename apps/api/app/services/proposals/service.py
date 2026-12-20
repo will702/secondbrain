@@ -98,6 +98,12 @@ class CreateReminderPayload(BaseModel):
     notes: str = Field(default="", max_length=2000)
 
 
+class CreateAppleNotePayload(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=10000)
+    folder: str = Field(default="Notes", min_length=1, max_length=100)
+
+
 class CreateGoalPayload(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     why: str = Field(default="", max_length=300)
@@ -119,6 +125,24 @@ class RunShortcutPayload(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
+class RunAppCliPayload(BaseModel):
+    """Run an installed CLI-Anything app CLI (see integrations/appcli.py)."""
+
+    app: str = Field(min_length=1, max_length=41)
+    args: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _allowed(self):
+        from app.services.integrations import appcli
+
+        try:
+            appcli.validate_name(self.app)
+        except appcli.AppCliError as exc:
+            raise ValueError(str(exc)) from exc
+        appcli.validate_args(self.args)
+        return self
+
+
 PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "create_event": CreateEventPayload,
     "create_task": CreateTaskPayload,
@@ -126,7 +150,9 @@ PAYLOAD_SCHEMAS: dict[str, type[BaseModel]] = {
     "create_meeting": CreateMeetingPayload,
     "create_email_draft": CreateEmailDraftPayload,
     "create_reminder": CreateReminderPayload,
+    "create_apple_note": CreateAppleNotePayload,
     "run_shortcut": RunShortcutPayload,
+    "run_app_cli": RunAppCliPayload,
     "create_goal": CreateGoalPayload,
 }
 
@@ -138,12 +164,14 @@ PROPOSAL_POLICY_ACTION = {
     "create_meeting": "event.write_hard",  # + "meeting.invite" when send_invites
     "create_email_draft": "email.draft",
     "create_reminder": "task.create",
+    "create_apple_note": "note.create",
     "run_shortcut": "shortcut.run",
+    "run_app_cli": "app_cli.run",
     "create_goal": "goal.write",
 }
 
 # Outward-facing actions: never part of a batch approval — one explicit decision each.
-INDIVIDUAL_ONLY = {"create_meeting", "create_email_draft", "run_shortcut"}
+INDIVIDUAL_ONLY = {"create_meeting", "create_email_draft", "run_shortcut", "run_app_cli"}
 
 
 def _external_policy_ok(user: User, payload: BaseModel) -> None:
@@ -156,8 +184,12 @@ def _external_policy_ok(user: User, payload: BaseModel) -> None:
         needed = ["email.draft"]
     elif isinstance(payload, CreateReminderPayload):
         needed = ["task.create"]
+    elif isinstance(payload, CreateAppleNotePayload):
+        needed = ["note.create"]
     elif isinstance(payload, RunShortcutPayload):
         needed = ["shortcut.run"]
+    elif isinstance(payload, RunAppCliPayload):
+        needed = ["app_cli.run"]
     else:  # pragma: no cover
         raise PermissionError("no policy for this action")
     for action in needed:
@@ -219,8 +251,8 @@ def _risk_for(action_type: str, validated: BaseModel, base: str) -> str:
         return RiskLevel.high.value if loud else RiskLevel.medium.value
     if isinstance(validated, CreateEmailDraftPayload):
         return RiskLevel.medium.value
-    if isinstance(validated, RunShortcutPayload):
-        return RiskLevel.high.value  # a Shortcut can do anything
+    if isinstance(validated, (RunShortcutPayload, RunAppCliPayload)):
+        return RiskLevel.high.value  # a Shortcut / an app CLI can do anything
     return base
 
 
@@ -424,6 +456,11 @@ def execute(db: OrmSession, user: User, proposal: ActionProposal) -> ActionPropo
                 list_name=payload.list_name,
                 notes=payload.notes,
             )
+        elif isinstance(payload, CreateAppleNotePayload):
+            _external_policy_ok(user, payload)
+            from app.services.integrations import apple
+
+            result = apple.create_note(title=payload.title, body=payload.body, folder=payload.folder)
         elif isinstance(payload, CreateGoalPayload):
             decision = policy_check(user, "goal.write")
             if not decision.allowed:
@@ -463,6 +500,14 @@ def execute(db: OrmSession, user: User, proposal: ActionProposal) -> ActionPropo
             from app.services.integrations import apple
 
             result = apple.run_shortcut(payload.name)
+        elif isinstance(payload, RunAppCliPayload):
+            from app.api.deps import is_instance_owner
+            from app.services.integrations import appcli
+
+            if not is_instance_owner(db, user):
+                raise PermissionError("Only the instance owner can run app CLIs on this Mac")
+            _external_policy_ok(user, payload)
+            result = appcli.run(payload.app, payload.args)
         else:  # pragma: no cover — schemas registry is exhaustive
             raise ValueError("no executor")
         proposal.executed_at = datetime.now(UTC)

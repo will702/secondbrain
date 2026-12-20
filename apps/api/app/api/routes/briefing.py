@@ -10,6 +10,7 @@ from app.core.db import get_db
 from app.models import AuditLog, User
 from app.services import system_status
 from app.services.briefing.morning import build_briefing
+from app.services.goals import service as goals_service
 from app.services.integrations import pmax
 from app.services.proposals import service as proposals_service
 
@@ -19,6 +20,8 @@ router = APIRouter(tags=["briefing"])
 @router.get("/briefing")
 def morning_briefing(user: User = Depends(get_current_user), db: OrmSession = Depends(get_db)):
     briefing = build_briefing(db, user)
+    goals_service.schedule_weekly_suggestion(db, user)  # keeps the Monday suggestion rolling
+    db.commit()
     if is_instance_owner(db, user):  # lets PMAX go easy on busy days
         pmax.write_load_snapshot(system_status.booked_load(db, user))
     return briefing

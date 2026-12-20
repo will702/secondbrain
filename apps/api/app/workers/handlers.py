@@ -62,7 +62,23 @@ def handle_plan_recompute(db: OrmSession, job: Job) -> None:
     recompute_plan(db, user, apply=user.autonomy_level >= 2)
 
 
+def handle_goals_weekly_suggest(db: OrmSession, job: Job) -> None:
+    if job.user_id is None:
+        return
+    user = db.get(User, job.user_id)
+    if user is None:
+        return
+    from app.services.goals import service as goals
+
+    # Chain first so one failed LLM call can never end the weekly rhythm.
+    goals.schedule_weekly_suggestion(db, user, after=job.run_at)
+    db.commit()
+    # Proposals only — nothing becomes a goal until the user approves it.
+    goals.propose_targets(db, user)
+
+
 HANDLERS = {
+    "goals.weekly_suggest": handle_goals_weekly_suggest,
     "ingest_document": handle_ingest_document,
     "plan.recompute": handle_plan_recompute,
 }

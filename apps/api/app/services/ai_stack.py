@@ -31,6 +31,8 @@ _lock = threading.Lock()
 _state: dict = {"phase": "not_installed", "detail": None, "progress": None}
 _install_thread: threading.Thread | None = None
 _server_proc: subprocess.Popen | None = None
+_health_cache: tuple[float, bool] = (0.0, False)
+_HEALTH_TTL_S = 2.0
 
 
 # --- paths -----------------------------------------------------------------
@@ -266,10 +268,28 @@ def begin_install() -> bool:
 # --- status ----------------------------------------------------------------
 
 
+def _cached_server_healthy() -> bool:
+    global _health_cache
+    now = time.monotonic()
+    ts, val = _health_cache
+    if now - ts < _HEALTH_TTL_S:
+        return val
+    val = server_healthy(timeout=0.6)
+    _health_cache = (now, val)
+    return val
+
+
 def status() -> dict:
     layout = _layout()
     if layout is None:
-        return {"available": False, "phase": "unavailable"}
+        return {
+            "available": False,
+            "phase": "unavailable",
+            "detail": None,
+            "progress": None,
+            "server_online": _cached_server_healthy(),
+            "free_gb": None,
+        }
     with _lock:
         phase = _state["phase"]
         detail = _state["detail"]
@@ -290,6 +310,6 @@ def status() -> dict:
         "phase": phase,
         "detail": detail,
         "progress": progress,
-        "server_online": server_healthy(),
+        "server_online": _cached_server_healthy(),
         "free_gb": shutil.disk_usage(layout["ai"]).free / 1024**3 if layout["ai"].exists() else None,
     }

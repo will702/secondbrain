@@ -16,12 +16,12 @@ for _k in ("ZOOM_ACCOUNT_ID", "ZOOM_CLIENT_ID", "ZOOM_CLIENT_SECRET"):
     os.environ[_k] = ""
 os.environ["GOOGLE_GMAIL_DRAFTS"] = "false"
 
-import pytest
-import sqlalchemy
-from sqlalchemy.orm import sessionmaker
+import pytest  # noqa: E402
+import sqlalchemy  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
 
-from app.core.db import Base, get_db
-from app.main import app
+from app.core.db import Base, get_db  # noqa: E402
+from app.main import app  # noqa: E402
 
 # Tests run against a dedicated database on the same local Postgres.
 TEST_DB_URL = os.environ.get(

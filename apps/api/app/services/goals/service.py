@@ -18,10 +18,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as OrmSession
 
 from app.agents.router import ModelRouter, get_router
-from app.models import ActionProposal, AuditLog, Entity, Goal, GoalCheckin, Task, User
+from app.models import ActionProposal, AuditLog, Entity, Goal, GoalCheckin, Job, Task, User
 from app.models.enums import EntityKind, GoalHorizon, GoalStatus, ProposalStatus, TaskStatus
 from app.services import system_status
 from app.services.proposals.service import propose
+from app.workers.queue import enqueue
 
 TYPICAL_FREE = 0.6  # fraction of work time normally free; the "normal week" anchor
 STRETCH = 1.1  # ask for 10% more than you usually finish
@@ -274,6 +275,28 @@ def _llm_ideas(db: OrmSession, user: User, router: ModelRouter) -> list[GoalIdea
         return result.ideas
     except Exception:  # model offline/garbled: the deterministic goal below still works
         return []
+
+
+WEEKLY_JOB = "goals.weekly_suggest"
+WEEKLY_HOUR = 6  # local time, Monday
+
+
+def schedule_weekly_suggestion(
+    db: OrmSession, user: User, after: datetime | None = None
+) -> Job:
+    """Queue the next Monday-morning target suggestion (idempotent per user+week).
+
+    `after` anchors "next Monday" (the handler passes its own run time so it chains a
+    week ahead instead of re-finding the job that is running)."""
+    tz = _tz(user)
+    anchor = (after or datetime.now(UTC)).astimezone(tz).date()
+    monday = anchor + timedelta(days=7 - anchor.weekday())  # strictly after the anchor's week day
+    key = f"goals-weekly-{user.id}-{monday.isoformat()}"
+    existing = db.execute(sa.select(Job).where(Job.idempotency_key == key)).scalar_one_or_none()
+    if existing is not None:
+        return existing
+    run_at = datetime.combine(monday, time(WEEKLY_HOUR), tzinfo=tz).astimezone(UTC)
+    return enqueue(db, WEEKLY_JOB, {}, user_id=user.id, idempotency_key=key, run_at=run_at)
 
 
 def propose_targets(
